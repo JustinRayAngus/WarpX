@@ -201,8 +201,10 @@ WarpXParticleContainer::WarpXParticleContainer (AmrCore* amr_core, int ispecies,
 #ifndef WARPX_DIM_1D_Z
     m_boundary_conditions.SetBoundsX(WarpX::particle_boundary_lo[0], WarpX::particle_boundary_hi[0]);
 #endif
-#ifdef WARPX_DIM_3D
+#if defined(WARPX_DIM_3D) || defined(WARPX_DIM_RTH)
     m_boundary_conditions.SetBoundsY(WarpX::particle_boundary_lo[1], WarpX::particle_boundary_hi[1]);
+#endif
+#ifdef WARPX_DIM_3D
     m_boundary_conditions.SetBoundsZ(WarpX::particle_boundary_lo[2], WarpX::particle_boundary_hi[2]);
 #elif WARPX_DIM_XZ || WARPX_DIM_RZ
     m_boundary_conditions.SetBoundsZ(WarpX::particle_boundary_lo[1], WarpX::particle_boundary_hi[1]);
@@ -3023,7 +3025,7 @@ WarpXParticleContainer::ApplyBoundaryConditions ()
             gridmin.x = Geom(lev).ProbLo(0);
             gridmax.x = Geom(lev).ProbHi(0);
 #endif
-#ifdef WARPX_DIM_3D
+#if defined(WARPX_DIM_3D) || defined(WARPX_DIM_RTH)
             gridmin.y = Geom(lev).ProbLo(1);
             gridmax.y = Geom(lev).ProbHi(1);
 #endif
@@ -3059,7 +3061,7 @@ WarpXParticleContainer::ApplyBoundaryConditions ()
 #ifndef WARPX_DIM_1D_Z
                     outside_domain = (x < gridmin.x || x > gridmax.x);
 #endif
-#ifdef WARPX_DIM_3D
+#if defined(WARPX_DIM_3D) || defined(WARPX_DIM_RTH)
                     outside_domain |= (y < gridmin.y || y > gridmax.y);
 #endif
 #ifdef WARPX_ZINDEX

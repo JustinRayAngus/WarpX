@@ -134,7 +134,7 @@ namespace ApplyParticleBoundaries {
             thermalize_boundary_particle(ux, uy, uz, boundaries.m_uth, engine);
         }
 #endif
-#ifdef WARPX_DIM_3D
+#if defined(WARPX_DIM_3D) || defined(WARPX_DIM_RTH)
         bool rethermalize_y = false; // stores if particle crosses y boundary and needs to be thermalized
         apply_boundary(y, gridmin.y, gridmax.y, change_sign_uy, rethermalize_y, particle_lost,
                        boundaries.ymin_bc, boundaries.ymax_bc,

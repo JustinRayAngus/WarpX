@@ -143,11 +143,14 @@ ParticleBoundaries::SetBoundsZ (ParticleBoundaryType bc_lo, ParticleBoundaryType
 bool
 ParticleBoundaries::CheckAll (ParticleBoundaryType bc) const
 {
-    return (data.xmin_bc == bc && data.xmax_bc == bc
-#ifdef WARPX_DIM_3D
-         && data.ymin_bc == bc && data.ymax_bc == bc
+    bool all_match = data.xmin_bc == bc && data.xmax_bc == bc;
+#if defined(WARPX_DIM_3D) || defined(WARPX_DIM_RTH)
+    all_match = all_match && data.ymin_bc == bc && data.ymax_bc == bc;
 #endif
-         && data.zmin_bc == bc && data.zmax_bc == bc);
+#ifndef WARPX_DIM_RTH
+    all_match = all_match && data.zmin_bc == bc && data.zmax_bc == bc;
+#endif
+    return all_match;
 }
 
 void
@@ -159,7 +162,7 @@ ParticleBoundaries::BuildReflectionModelParsers ()
     reflection_model_xhi_parser = std::make_unique<amrex::Parser>(
         utils::parser::makeParser(reflection_model_xhi_str, {"v"}));
     data.reflection_model_xhi = reflection_model_xhi_parser->compile<1>();
-#ifdef WARPX_DIM_3D
+#if defined(WARPX_DIM_3D) || defined(WARPX_DIM_RTH)
     reflection_model_ylo_parser = std::make_unique<amrex::Parser>(
         utils::parser::makeParser(reflection_model_ylo_str, {"v"}));
     data.reflection_model_ylo = reflection_model_ylo_parser->compile<1>();
