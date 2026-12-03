@@ -95,6 +95,20 @@ amrex::ParticleReal GetImplicitGammaInverse (const amrex::ParticleReal uxp_n,
     return gaminv;
 }
 
+#if defined(WARPX_DIM_RTH)
+AMREX_GPU_HOST_DEVICE AMREX_INLINE
+void UpdatePositionImplicitRTH (amrex::ParticleReal& dr, amrex::ParticleReal& dtheta,
+                                const amrex::ParticleReal r_n,
+                                const amrex::ParticleReal ur_n, const amrex::ParticleReal utheta_n, const amrex::ParticleReal uz_n,
+                                const amrex::ParticleReal ur, const amrex::ParticleReal utheta, const amrex::ParticleReal uz,
+                                const amrex::Real half_dt)
+{
+    const auto inv_gamma = GetImplicitGammaInverse(ur_n, utheta_n, uz_n, ur, utheta, uz);
+    dr = ur * inv_gamma * half_dt;
+    const auto radius_half = r_n + dr;
+    dtheta = radius_half > 0 ? utheta * inv_gamma * half_dt / radius_half : 0;
+}
+#else
 /** \brief Push the particle's positions over one timestep,
  *    given the value of its momenta `ux`, `uy`, `uz`.
  *    The implicit version is the Crank-Nicolson scheme,
@@ -107,7 +121,7 @@ void UpdatePositionImplicit ([[maybe_unused]] amrex::ParticleReal& x,
                              [[maybe_unused]] amrex::ParticleReal& z,
                              const amrex::ParticleReal ux_n, const amrex::ParticleReal uy_n, const amrex::ParticleReal uz_n,
                              const amrex::ParticleReal ux, const amrex::ParticleReal uy, const amrex::ParticleReal uz,
-                             const amrex::Real dt )
+                             const amrex::Real dt)
 {
 
     // Compute inverse Lorentz factor, the average of gamma at time levels n and n+1
@@ -118,13 +132,13 @@ void UpdatePositionImplicit ([[maybe_unused]] amrex::ParticleReal& x,
     x += ux * inv_gamma * dt;
 #endif
 #if defined(WARPX_DIM_3D) || defined(WARPX_DIM_RZ) || defined(WARPX_DIM_RCYLINDER) || defined(WARPX_DIM_RSPHERE)
-    // Radial pushes particles in 3D
     y += uy * inv_gamma * dt;
 #endif
 #if !defined(WARPX_DIM_RCYLINDER)
     z += uz * inv_gamma * dt;
 #endif
 }
+#endif
 
 /** \brief Check particle position for convergence. This is used by the Picard method
  *         used to achieve a self-consistent time-centered update of the particles
@@ -144,7 +158,7 @@ void PositionNorm ([[maybe_unused]] const amrex::ParticleReal dxp,
 {
     using namespace amrex::literals;
 
-#if !defined(WARPX_DIM_RCYLINDER)
+#if !defined(WARPX_DIM_RCYLINDER) && !defined(WARPX_DIM_RTH)
     step_norm = (dzp - dzp_save)*(dzp - dzp_save)*idzg2;
 #else
     step_norm = 0._prt;
@@ -152,7 +166,7 @@ void PositionNorm ([[maybe_unused]] const amrex::ParticleReal dxp,
 #if !defined(WARPX_DIM_1D_Z)
     step_norm += (dxp - dxp_save)*(dxp - dxp_save)*idxg2;
 #endif
-#if defined(WARPX_DIM_3D)
+#if defined(WARPX_DIM_3D) || defined(WARPX_DIM_RTH)
     step_norm += (dyp - dyp_save)*(dyp - dyp_save)*idyg2;
 #elif defined(WARPX_DIM_RZ) || defined(WARPX_DIM_RCYLINDER) || defined(WARPX_DIM_RSPHERE)
     step_norm += (dyp - dyp_save)*(dyp - dyp_save)*idxg2;

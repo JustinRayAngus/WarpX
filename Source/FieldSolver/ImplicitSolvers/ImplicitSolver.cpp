@@ -116,7 +116,10 @@ void ImplicitSolver::CreateParticleAttributes () const
 
     // Add space to save the positions and velocities at the start of the time steps
     for (auto const& pc : m_WarpX->GetPartContainer()) {
-#if !defined(WARPX_DIM_1D_Z)
+#if defined(WARPX_DIM_RTH)
+        pc->AddRealComp("r_n", comm);
+        pc->AddRealComp("theta_n", comm);
+#elif !defined(WARPX_DIM_1D_Z)
         pc->AddRealComp("x_n", comm);
 #endif
 #if defined(WARPX_DIM_3D) || defined(WARPX_DIM_RZ) || defined(WARPX_DIM_RCYLINDER) || defined(WARPX_DIM_RSPHERE)

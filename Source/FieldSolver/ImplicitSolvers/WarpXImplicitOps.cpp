@@ -165,7 +165,10 @@ WarpX::SaveParticlesAtImplicitStepStart ( )
                 amrex::ParticleReal* const AMREX_RESTRICT uy = attribs[PIdx::uy].dataPtr();
                 amrex::ParticleReal* const AMREX_RESTRICT uz = attribs[PIdx::uz].dataPtr();
 
-#if !defined(WARPX_DIM_1D_Z)
+#if defined(WARPX_DIM_RTH)
+                amrex::ParticleReal* r_n = pti.GetAttribs("r_n").dataPtr();
+                amrex::ParticleReal* theta_n = pti.GetAttribs("theta_n").dataPtr();
+#elif !defined(WARPX_DIM_1D_Z)
                 amrex::ParticleReal* x_n = pti.GetAttribs("x_n").dataPtr();
 #endif
 #if defined(WARPX_DIM_3D) || defined(WARPX_DIM_RZ) || defined(WARPX_DIM_RCYLINDER) || defined(WARPX_DIM_RSPHERE)
@@ -185,6 +188,9 @@ WarpX::SaveParticlesAtImplicitStepStart ( )
 
                 amrex::ParallelFor( np, [=] AMREX_GPU_DEVICE (long ip)
                 {
+#if defined(WARPX_DIM_RTH)
+                    getPosition.AsStored(ip, r_n[ip], theta_n[ip], z_n[ip]);
+#else
                     amrex::ParticleReal xp, yp, zp;
                     getPosition(ip, xp, yp, zp);
 
@@ -196,6 +202,7 @@ WarpX::SaveParticlesAtImplicitStepStart ( )
 #endif
 #if !defined(WARPX_DIM_RCYLINDER)
                     z_n[ip] = zp;
+#endif
 #endif
 
                     ux_n[ip] = ux[ip];

@@ -14,6 +14,9 @@
 #include "GetAndSetPosition.H"
 #include "PushSelector.H"
 #include "UpdatePosition.H"
+#ifdef WARPX_DIM_RTH
+#   include "UpdateMomentumPolarImplicit.H"
+#endif
 #include "Particles/Deposition/CurrentDeposition.H"
 #include "Particles/Gather/FieldGather.H"
 #include "Particles/Gather/GetExternalFields.H"
@@ -128,6 +131,18 @@ namespace {
     )
     {
 
+#ifdef WARPX_DIM_RTH
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!do_gather, "Implicit RTH mesh field gather is not implemented.");
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            (pusher_algo == ParticlePusherAlgo::Boris || pusher_algo == ParticlePusherAlgo::HigueraCary)
+            && !do_crr && mass > 0._prt,
+            "The implicit RTH pusher requires massive particles and Boris or Higuera-Cary without radiation reaction.");
+#ifdef WARPX_QED
+        amrex::ignore_unused(t_chi_max, evolve_opt, qed_control);
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!do_sync && !p_optical_depth_QSR,
+                                         "Quantum synchrotron emission is not implemented for the implicit RTH pusher.");
+#endif
+#endif
         auto idxg2 = static_cast<amrex::ParticleReal>(dinv.x*dinv.x);
         auto idyg2 = static_cast<amrex::ParticleReal>(dinv.y*dinv.y);
         auto idzg2 = static_cast<amrex::ParticleReal>(dinv.z*dinv.z);
@@ -151,15 +166,25 @@ namespace {
         amrex::ParticleReal dxp = 0.0_prt;
         amrex::ParticleReal dyp = 0.0_prt;
         amrex::ParticleReal dzp = 0.0_prt;
+#if defined(WARPX_DIM_RTH)
+        UpdatePositionImplicitRTH(dxp, dyp, xp_n, uxp_n, uyp_n, uzp_n, ux[ip], uy[ip], uz[ip], 0.5_rt*dt);
+#else
         UpdatePositionImplicit(dxp, dyp, dzp, uxp_n, uyp_n, uzp_n, ux[ip], uy[ip], uz[ip], 0.5_rt*dt);
+#endif
         xp = xp_n + dxp;
         yp = yp_n + dyp;
         zp = zp_n + dzp;
+#if defined(WARPX_DIM_RTH)
+        setPosition.AsStored(ip, xp, yp, zp);
+#else
         setPosition(ip, xp, yp, zp);
+#endif
 
         // Propogate ballistically if the suborbit starts out of bounds, avoiding
         // field gather and the possiblity that the particle orbit re-enters the domain.
+#ifndef WARPX_DIM_RTH
         if (this_suborbit_out_of_bounds) { return PushXPStatus::converged; }
+#endif
 
         if (!ParticleUtils::isImplicitParticlePositionInBounds(
                 xp_n, yp_n, zp_n, xp, yp, zp, dinv, xyzmin, lo, nodal_lo, nodal_hi))
@@ -196,9 +221,22 @@ namespace {
             // Externally applied E and B-field in Cartesian co-ordinates
             [[maybe_unused]] const auto& getExternalEB_tmp = getExternalEB;
             if constexpr (exteb_control == has_exteb) {
+#ifdef WARPX_DIM_RTH
+                if (q != 0._prt) {
+                    amrex::Abort("Implicit RTH push supports constant prescribed particle fields only.");
+                }
+#else
                 getExternalEB(ip, Exp, Eyp, Ezp, Bxp, Byp, Bzp);
+#endif
             }
 
+#ifdef WARPX_DIM_RTH
+            // Prescribed components are physical (r, theta, z) components.
+            const auto charge = this_suborbit_out_of_bounds ? 0._prt : q*(ion_lev ? ion_lev[ip] : 1);
+            UpdateMomentumPolarImplicit(ux[ip], uy[ip], uz[ip], uxp_n, uyp_n, uzp_n,
+                                        Exp, Eyp, Ezp, Bxp, Byp, Bzp, xp, charge/mass, 0.5_rt*dt,
+                                        pusher_algo == ParticlePusherAlgo::HigueraCary);
+#else
             // The momentum push starts with the velocity at the start of the step
             ux[ip] = uxp_n;
             uy[ip] = uyp_n;
@@ -248,6 +286,7 @@ namespace {
             ux[ip] = 0.5_prt*(ux[ip] + uxp_n);
             uy[ip] = 0.5_prt*(uy[ip] + uyp_n);
             uz[ip] = 0.5_prt*(uz[ip] + uzp_n);
+#endif // WARPX_DIM_RTH
 
             // Save position change from previous position push for step norm calculation
             const amrex::ParticleReal dxp_save = dxp;
@@ -258,11 +297,19 @@ namespace {
             dxp = 0.0_prt;
             dyp = 0.0_prt;
             dzp = 0.0_prt;
+#if defined(WARPX_DIM_RTH)
+            UpdatePositionImplicitRTH(dxp, dyp, xp_n, uxp_n, uyp_n, uzp_n, ux[ip], uy[ip], uz[ip], 0.5_rt*dt);
+#else
             UpdatePositionImplicit(dxp, dyp, dzp, uxp_n, uyp_n, uzp_n, ux[ip], uy[ip], uz[ip], 0.5_rt*dt);
+#endif
             xp = xp_n + dxp;
             yp = yp_n + dyp;
             zp = zp_n + dzp;
+#if defined(WARPX_DIM_RTH)
+            setPosition.AsStored(ip, xp, yp, zp);
+#else
             setPosition(ip, xp, yp, zp);
+#endif
 
             if (!ParticleUtils::isImplicitParticlePositionInBounds(
                     xp_n, yp_n, zp_n, xp, yp, zp, dinv, xyzmin, lo, nodal_lo, nodal_hi))
@@ -525,7 +572,10 @@ PhysicalParticleContainer::ImplicitPushXP (WarpXParIter & pti,
     amrex::ParticleReal* const AMREX_RESTRICT uz = attribs[PIdx::uz].dataPtr() + offset;
 
     // The x/y/z_n are the positions and velocities saved at the start of the step
-#if !defined(WARPX_DIM_1D_Z)
+#if defined(WARPX_DIM_RTH)
+    amrex::ParticleReal* r_n = pti.GetAttribs("r_n").dataPtr() + offset;
+    amrex::ParticleReal* theta_n = pti.GetAttribs("theta_n").dataPtr() + offset;
+#elif !defined(WARPX_DIM_1D_Z)
     amrex::ParticleReal* x_n = pti.GetAttribs("x_n").dataPtr() + offset;
 #endif
 #if defined(WARPX_DIM_3D) || defined(WARPX_DIM_RZ) || defined(WARPX_DIM_RCYLINDER) || defined(WARPX_DIM_RSPHERE)
@@ -609,6 +659,12 @@ PhysicalParticleContainer::ImplicitPushXP (WarpXParIter & pti,
             return;
         }
 
+#if defined(WARPX_DIM_RTH)
+        const amrex::ParticleReal xp_n = r_n[ip];
+        const amrex::ParticleReal yp_n = theta_n[ip];
+        amrex::ParticleReal xp = xp_n;
+        amrex::ParticleReal yp = yp_n;
+#else
 #if !defined(WARPX_DIM_1D_Z)
         amrex::ParticleReal xp = x_n[ip];
         const amrex::ParticleReal xp_n = x_n[ip];
@@ -622,6 +678,7 @@ PhysicalParticleContainer::ImplicitPushXP (WarpXParIter & pti,
 #else
         amrex::ParticleReal yp = 0._prt;
         const amrex::ParticleReal yp_n = 0._prt;
+#endif
 #endif
 #if !defined(WARPX_DIM_RCYLINDER)
         amrex::ParticleReal zp = z_n[ip];
@@ -887,7 +944,10 @@ PhysicalParticleContainer::ImplicitPushXPSubOrbits (WarpXParIter& pti,
 
     int *nsuborbits = pti.GetiAttribs("nsuborbits").dataPtr();
 
-#if !defined(WARPX_DIM_1D_Z)
+#if defined(WARPX_DIM_RTH)
+    amrex::ParticleReal* r_n = pti.GetAttribs("r_n").dataPtr();
+    amrex::ParticleReal* theta_n = pti.GetAttribs("theta_n").dataPtr();
+#elif !defined(WARPX_DIM_1D_Z)
     amrex::ParticleReal* x_n = pti.GetAttribs("x_n").dataPtr();
 #endif
 #if defined(WARPX_DIM_3D) || defined(WARPX_DIM_RZ) || defined(WARPX_DIM_RCYLINDER) || defined(WARPX_DIM_RSPHERE)
@@ -941,6 +1001,7 @@ PhysicalParticleContainer::ImplicitPushXPSubOrbits (WarpXParIter& pti,
     const int max_iterations = implicit_options->max_particle_iterations + iter_buffer;
     const amrex::ParticleReal particle_tolerance = implicit_options->particle_tolerance;
 
+    const bool deposit_suborbits = !skip_deposition && !do_not_deposit;
     long * unconverged_i = unconverged_indices.data() + index_offset;
     amrex::ParticleReal * saved_w = saved_weights.data() + index_offset;
 
@@ -976,6 +1037,10 @@ PhysicalParticleContainer::ImplicitPushXPSubOrbits (WarpXParIter& pti,
         // The _n variables save the position and velocity at the start
         // of each sub step.
 
+#if defined(WARPX_DIM_RTH)
+        amrex::ParticleReal const xp_n0 = r_n[ip];
+        amrex::ParticleReal const yp_n0 = theta_n[ip];
+#else
 #if !defined(WARPX_DIM_1D_Z)
         amrex::ParticleReal const xp_n0 = x_n[ip];
 #else
@@ -985,6 +1050,7 @@ PhysicalParticleContainer::ImplicitPushXPSubOrbits (WarpXParIter& pti,
         amrex::ParticleReal const yp_n0 = y_n[ip];
 #else
         amrex::ParticleReal const yp_n0 = 0.0_prt;
+#endif
 #endif
 #if !defined(WARPX_DIM_RCYLINDER)
         amrex::ParticleReal const zp_n0 = z_n[ip];
@@ -1024,7 +1090,7 @@ PhysicalParticleContainer::ImplicitPushXPSubOrbits (WarpXParIter& pti,
         // of suborbits is increased and the loop starts over. This proceeds until all
         // suborbits converge. For the linear stage, the number of suborbits are not
         // permitted to change because this can cause non-convergence of GMRES.
-        bool doing_deposition = linear_stage_of_jfnk;
+        bool doing_deposition = linear_stage_of_jfnk && deposit_suborbits;
         int isuborbit = 0;
         while (isuborbit < nsuborbits[ip]) {
 
@@ -1117,14 +1183,12 @@ PhysicalParticleContainer::ImplicitPushXPSubOrbits (WarpXParIter& pti,
 
             isuborbit++;
 
-            if (!convergence || (isuborbit == nsuborbits[ip] && !doing_deposition)) {
+            if (!convergence || (isuborbit == nsuborbits[ip] && !doing_deposition && deposit_suborbits)) {
 
                 if (!convergence) {
                     // particle did not converge
                     // Increase the number of suborbits and start over
                     nsuborbits[ip]++;
-                } else if (skip_deposition) {
-                    break;
                 } else {
                     // Convergence was reached for all suborbits, now redo the loop
                     // and do the deposition
@@ -1174,7 +1238,11 @@ PhysicalParticleContainer::ImplicitPushXPSubOrbits (WarpXParIter& pti,
         xp = 0.5_prt*(xp_n0 + xp_n);
         yp = 0.5_prt*(yp_n0 + yp_n);
         zp = 0.5_prt*(zp_n0 + zp_n);
+#if defined(WARPX_DIM_RTH)
+        setPosition.AsStored(ip, xp, yp, zp);
+#else
         setPosition(ip, xp, yp, zp);
+#endif
 
         ux[ip] = 0.5_prt*(uxp_n0 + uxp_n);
         uy[ip] = 0.5_prt*(uyp_n0 + uyp_n);

@@ -881,7 +881,11 @@ LaserParticleContainer::update_laser_particle (WarpXParIter& pti,
 #if !defined(WARPX_DIM_1D_Z)
     ParticleReal* x_n = nullptr;
     if (push_type == PushType::Implicit) {
+#ifdef WARPX_DIM_RTH
+        amrex::Abort("The implicit laser antenna push is not implemented for RTH.");
+#else
         x_n = pti.GetAttribs("x_n").dataPtr();
+#endif
     }
 #endif
 #if defined(WARPX_DIM_3D) || defined(WARPX_DIM_RZ)

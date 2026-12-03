@@ -431,6 +431,10 @@ namespace ParticleUtils {
         xp_grid[0] = (xp - xyzmin.x)*dinv.x;
         xp_grid[1] = (yp - xyzmin.y)*dinv.y;
         xp_grid[2] = (zp - xyzmin.z)*dinv.z;
+#elif defined(WARPX_DIM_RTH)
+        // xp and yp are r and theta. xp_grid measures their offsets from the box lower corner in cells.
+        xp_grid[0] = (xp - xyzmin.x)*dinv.x;
+        xp_grid[1] = (yp - xyzmin.y)*dinv.y;
 #elif defined(WARPX_DIM_XZ)
         xp_grid[0] = (xp - xyzmin.x)*dinv.x;
         xp_grid[1] = (zp - xyzmin.z)*dinv.z;
@@ -717,6 +721,8 @@ namespace ParticleUtils {
         amrex::Dim3 const & nodal_hi)
     {
         using namespace amrex::literals;
+        // In RTH, xp_np1 and yp_np1 are the endpoint radius and angle. x_new and y_new
+        // are their fractional nodal indices in the radial and angular directions.
         [[maybe_unused]] amrex::ParticleReal const xp_np1 = 2.0_prt*xp_nph - xp_n;
         [[maybe_unused]] amrex::ParticleReal const yp_np1 = 2.0_prt*yp_nph - yp_n;
         [[maybe_unused]] amrex::ParticleReal const zp_np1 = 2.0_prt*zp_nph - zp_n;
@@ -735,7 +741,7 @@ namespace ParticleUtils {
         bool const x_in_bounds = true;
 #endif
 
-#if defined(WARPX_DIM_3D)
+#if defined(WARPX_DIM_3D) || defined(WARPX_DIM_RTH)
         double const y_new = lo.y + (yp_np1 - xyzmin.y)*dinv.y;
         bool const y_in_bounds = y_new >= nodal_lo.y && y_new <= nodal_hi.y;
 #else
@@ -755,6 +761,9 @@ namespace ParticleUtils {
         bool const z_in_bounds = true;
 #endif
 
+#ifdef WARPX_DIM_RTH
+        if (xp_nph <= 0._prt || xp_np1 <= 0._prt) { return false; }
+#endif
         return x_in_bounds && y_in_bounds && z_in_bounds;
     }
 

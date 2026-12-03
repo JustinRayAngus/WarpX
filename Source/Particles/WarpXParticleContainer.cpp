@@ -285,7 +285,11 @@ WarpXParticleContainer::AddNParticles (int /*lev*/, long n,
 
     const std::size_t np = iend-ibegin;
 
-#if defined(WARPX_DIM_RZ) || defined(WARPX_DIM_RCYLINDER)
+#if defined(WARPX_DIM_RTH)
+    amrex::Vector<amrex::ParticleReal> r(np), theta(np), ur(np), utheta(np);
+    const auto theta_lo = Geom(0).ProbLo(1);
+    constexpr auto two_pi = 2.0_rt*MathConst::pi;
+#elif defined(WARPX_DIM_RZ) || defined(WARPX_DIM_RCYLINDER)
     amrex::Vector<amrex::ParticleReal> r(np);
     amrex::Vector<amrex::ParticleReal> theta(np);
 #elif defined(WARPX_DIM_RSPHERE)
@@ -304,7 +308,17 @@ WarpXParticleContainer::AddNParticles (int /*lev*/, long n,
         }
         idcpu_data.push_back(amrex::SetParticleIDandCPU(current_id, ParallelDescriptor::MyProc()));
 
-#if defined(WARPX_DIM_RZ) || defined(WARPX_DIM_RCYLINDER)
+#if defined(WARPX_DIM_RTH)
+        const auto k = i - ibegin;
+        const auto angle = std::atan2(y[i], x[i]);
+        const auto ct = std::cos(angle);
+        const auto st = std::sin(angle);
+        r[k] = std::hypot(x[i], y[i]);
+        // Choose the equivalent angle in the revolution starting at the mesh lower bound.
+        theta[k] = angle + two_pi*std::ceil((theta_lo - angle)/two_pi);
+        ur[k] = ux[i]*ct + uy[i]*st;
+        utheta[k] = -ux[i]*st + uy[i]*ct;
+#elif defined(WARPX_DIM_RZ) || defined(WARPX_DIM_RCYLINDER)
         r[i-ibegin] = std::sqrt(x[i]*x[i] + y[i]*y[i]);
         theta[i-ibegin] = std::atan2(y[i], x[i]);
 #elif defined(WARPX_DIM_RSPHERE)
@@ -329,6 +343,10 @@ WarpXParticleContainer::AddNParticles (int /*lev*/, long n,
         pinned_tile.push_back_real(PIdx::x, x.data() + ibegin, x.data() + iend);
 #endif
         pinned_tile.push_back_real(PIdx::z, z.data() + ibegin, z.data() + iend);
+#elif defined(WARPX_DIM_RTH)
+        amrex::ignore_unused(z);
+        pinned_tile.push_back_real(PIdx::r, r.data(), r.data() + np);
+        pinned_tile.push_back_real(PIdx::theta, theta.data(), theta.data() + np);
 #elif defined(WARPX_DIM_1D_Z)
         amrex::ignore_unused(x,y);
         pinned_tile.push_back_real(PIdx::z, z.data() + ibegin, z.data() + iend);
@@ -338,8 +356,13 @@ WarpXParticleContainer::AddNParticles (int /*lev*/, long n,
 #endif
 
         pinned_tile.push_back_real(PIdx::w, attr_real[0].data() + ibegin, attr_real[0].data() + iend);
+#ifdef WARPX_DIM_RTH
+        pinned_tile.push_back_real(PIdx::ux, ur.data(), ur.data() + np);
+        pinned_tile.push_back_real(PIdx::uy, utheta.data(), utheta.data() + np);
+#else
         pinned_tile.push_back_real(PIdx::ux, ux.data() + ibegin, ux.data() + iend);
         pinned_tile.push_back_real(PIdx::uy, uy.data() + ibegin, uy.data() + iend);
+#endif
         pinned_tile.push_back_real(PIdx::uz, uz.data() + ibegin, uz.data() + iend);
 
         if ( (NumRuntimeRealComps()>0) || (NumRuntimeIntComps()>0) ){
@@ -542,11 +565,16 @@ WarpXParticleContainer::DepositCurrent (WarpXParIter& pti,
         implicit_nodal_hi = amrex::ubound(nodal_position_box);
         position_error_count_ptr = position_error_count->data();
 
+#if defined(WARPX_DIM_RTH)
+        xp_n_data = pti.GetAttribs("r_n").dataPtr() + offset;
+        yp_n_data = pti.GetAttribs("theta_n").dataPtr() + offset;
+#else
 #if !defined(WARPX_DIM_1D_Z)
         xp_n_data = pti.GetAttribs("x_n").dataPtr() + offset;
 #endif
 #if defined(WARPX_DIM_3D) || defined(WARPX_DIM_RZ) || defined(WARPX_DIM_RCYLINDER) || defined(WARPX_DIM_RSPHERE)
         yp_n_data = pti.GetAttribs("y_n").dataPtr() + offset;
+#endif
 #endif
 #if !defined(WARPX_DIM_RCYLINDER)
         zp_n_data = pti.GetAttribs("z_n").dataPtr() + offset;
@@ -1254,6 +1282,10 @@ WarpXParticleContainer::DepositMassMatrices (WarpXParIter& pti, const RealVector
     // Not doing shared memory deposition, call normal kernels
     if (WarpX::current_deposition_algo == CurrentDepositionAlgo::Villasenor) {
 
+#if defined(WARPX_DIM_RTH)
+        const ParticleReal* xp_n_data = pti.GetAttribs("r_n").dataPtr() + offset;
+        const ParticleReal* yp_n_data = pti.GetAttribs("theta_n").dataPtr() + offset;
+#else
 #if !defined(WARPX_DIM_1D_Z)
         auto& xp_n = pti.GetAttribs("x_n");
         const ParticleReal* xp_n_data = xp_n.dataPtr() + offset;
@@ -1265,6 +1297,7 @@ WarpXParticleContainer::DepositMassMatrices (WarpXParIter& pti, const RealVector
         const ParticleReal* yp_n_data = yp_n.dataPtr() + offset;
 #else
         const ParticleReal* yp_n_data = nullptr;
+#endif
 #endif
 #if !defined(WARPX_DIM_RCYLINDER)
         auto& zp_n = pti.GetAttribs("z_n");
@@ -3120,7 +3153,10 @@ WarpXParticleContainer::FinishImplicitParticleUpdate (
         amrex::ParticleReal* const AMREX_RESTRICT uy = attribs[PIdx::uy].dataPtr();
         amrex::ParticleReal* const AMREX_RESTRICT uz = attribs[PIdx::uz].dataPtr();
 
-#if !defined(WARPX_DIM_1D_Z)
+#if defined(WARPX_DIM_RTH)
+        amrex::ParticleReal* r_n = pti.GetAttribs("r_n").dataPtr();
+        amrex::ParticleReal* theta_n = pti.GetAttribs("theta_n").dataPtr();
+#elif !defined(WARPX_DIM_1D_Z)
         amrex::ParticleReal* x_n = pti.GetAttribs("x_n").dataPtr();
 #endif
 #if defined(WARPX_DIM_3D) || defined(WARPX_DIM_RZ) || defined(WARPX_DIM_RCYLINDER) || defined(WARPX_DIM_RSPHERE)
@@ -3137,6 +3173,12 @@ WarpXParticleContainer::FinishImplicitParticleUpdate (
 
         amrex::ParallelFor( np, [=] AMREX_GPU_DEVICE (long ip)
         {
+#if defined(WARPX_DIM_RTH)
+            amrex::ParticleReal r_half, theta_half, z_half;
+            getPosition.AsStored(ip, r_half, theta_half, z_half);
+            setPosition.AsStored(ip, 2._rt*r_half - r_n[ip], 2._rt*theta_half - theta_n[ip],
+                                 2._rt*z_half - z_n[ip]);
+#else
             amrex::ParticleReal xp, yp, zp;
             getPosition(ip, xp, yp, zp);
 
@@ -3150,13 +3192,13 @@ WarpXParticleContainer::FinishImplicitParticleUpdate (
 #if !defined(WARPX_DIM_RCYLINDER)
             zp = 2._rt*zp - z_n[ip];
 #endif
+            setPosition(ip, xp, yp, zp);
+#endif
 
             // Extrapolate momentum: u^{n+1} = 2 u^{n+1/2} - u^n
             ux[ip] = 2._rt*ux[ip] - ux_n[ip];
             uy[ip] = 2._rt*uy[ip] - uy_n[ip];
             uz[ip] = 2._rt*uz[ip] - uz_n[ip];
-
-            setPosition(ip, xp, yp, zp);
         });
 
     }
@@ -3187,7 +3229,10 @@ WarpXParticleContainer::ResetImplicitParticleData (int lev)
         amrex::ParticleReal* const AMREX_RESTRICT uy = attribs[PIdx::uy].dataPtr();
         amrex::ParticleReal* const AMREX_RESTRICT uz = attribs[PIdx::uz].dataPtr();
 
-#if !defined(WARPX_DIM_1D_Z)
+#if defined(WARPX_DIM_RTH)
+        amrex::ParticleReal* r_n = pti.GetAttribs("r_n").dataPtr();
+        amrex::ParticleReal* theta_n = pti.GetAttribs("theta_n").dataPtr();
+#elif !defined(WARPX_DIM_1D_Z)
         amrex::ParticleReal* x_n = pti.GetAttribs("x_n").dataPtr();
 #endif
 #if defined(WARPX_DIM_3D) || defined(WARPX_DIM_RZ) || defined(WARPX_DIM_RCYLINDER) || defined(WARPX_DIM_RSPHERE)
@@ -3206,6 +3251,9 @@ WarpXParticleContainer::ResetImplicitParticleData (int lev)
 
         amrex::ParallelFor( np, [=] AMREX_GPU_DEVICE (long ip)
         {
+#if defined(WARPX_DIM_RTH)
+            setPosition.AsStored(ip, r_n[ip], theta_n[ip], z_n[ip]);
+#else
 #if !defined(WARPX_DIM_1D_Z)
             amrex::ParticleReal const xp = x_n[ip];
 #else
@@ -3221,6 +3269,8 @@ WarpXParticleContainer::ResetImplicitParticleData (int lev)
 #else
             amrex::ParticleReal const zp = 0.0_prt;
 #endif
+            setPosition(ip, xp, yp, zp);
+#endif
 
             ux[ip] = ux_n[ip];
             uy[ip] = uy_n[ip];
@@ -3229,8 +3279,6 @@ WarpXParticleContainer::ResetImplicitParticleData (int lev)
             if (nsuborbits) {
                 nsuborbits[ip] = 1;
             }
-
-            setPosition(ip, xp, yp, zp);
         });
 
     }
