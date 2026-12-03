@@ -108,7 +108,7 @@ namespace
     //
     // Note that we use the bulk momentum to perform the ballistic correction
     // Assume no z0_lab dependency
-    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    [[maybe_unused]] AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
     amrex::Real applyBallisticCorrection(const XDim3& pos, const InjectorMomentum* inj_mom,
                                   amrex::Real gamma_boost, amrex::Real beta_boost, amrex::Real t) noexcept
     {
@@ -168,7 +168,7 @@ namespace
      * \param has_breit_wheeler whether species has Breit-Wheeler
      * \param p_optical_depth_BW Breit-Wheeler optical depth data
      */
-    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    [[maybe_unused]] AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
     void ZeroInitializeAndSetNegativeID (
         uint64_t * AMREX_RESTRICT idcpu,
         const amrex::GpuArray<ParticleReal*,PIdx::nattribs>& pa, long& ip,
@@ -690,7 +690,7 @@ PhysicalParticleContainer::AddPlasmaFromFile(PlasmaInjector & plasma_injector,
 #else
             amrex::ParticleReal const x = 0.0_prt;
 #endif
-#if defined(WARPX_DIM_3D) || defined(WARPX_DIM_RZ) || defined(WARPX_DIM_RCYLINDER) || defined(WARPX_DIM_RSPHERE)
+#if !(defined(WARPX_DIM_XZ) || defined(WARPX_DIM_1D_Z))
             amrex::ParticleReal const y = ptr_y.get()[i]*position_unit_y + ptr_offset_y.get()[i]*position_offset_unit_y;
 #else
             amrex::ParticleReal const y = 0.0_prt;

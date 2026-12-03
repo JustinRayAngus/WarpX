@@ -47,7 +47,7 @@ struct InjectorPositionRandomPlane
         if (dir == 1)  { return amrex::XDim3{amrex::Random(engine), 0._rt, amrex::Random(engine)}; }
         else           { return amrex::XDim3{amrex::Random(engine), amrex::Random(engine), 0._rt}; }
 #elif defined(WARPX_DIM_RTH)
-        amrex::ignore_unused(engine);
+        amrex::ignore_unused(engine, dir);
         amrex::Abort("Plane injection is not implemented for RTH.");
         return amrex::XDim3{0._rt, 0._rt, 0._rt};
 #elif (defined(WARPX_DIM_XZ))
