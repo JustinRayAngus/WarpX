@@ -13,6 +13,8 @@
 #include <AMReX_REAL.H>
 #include <AMReX_TypeTraits.H>
 
+#ifndef WARPX_DIM_RTH
+
 /**
  * \brief Apply a filter on a list of FABs, then create and apply a transform
  * operation to the particles depending on the output of the filter.
@@ -224,5 +226,7 @@ Index filterCreateTransformFromFAB (DstPC& pc1, DstPC& pc2, DstTile& dst1, DstTi
                                         std::forward<TransFunc>(transform),
                                         geom_lev_zero);
 }
+
+#endif // !WARPX_DIM_RTH
 
 #endif // WARPX_FILTER_CREATE_TRANSFORM_FROM_FAB_H_

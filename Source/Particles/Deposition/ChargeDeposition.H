@@ -220,7 +220,7 @@ void doChargeDepositionSharedShapeN (const GetParticlePosition<PIdx>& GetPositio
 {
 #ifdef WARPX_DIM_RTH
     amrex::ignore_unused(GetPosition, wp, ion_lev, rho_fab, ix_type, np_to_deposit, dinv, xyzmin,
-                         lo, q, n_rz_azimuthal_modes, a_bins, box, geom, a_tbox_max_size, bin_size);
+                         lo, q, n_rz_azimuthal_modes, a_bins, box, a_tbox_max_size, bin_size);
     amrex::Abort("RTH shared-memory charge deposition is not implemented yet.");
 #else
     using namespace amrex;

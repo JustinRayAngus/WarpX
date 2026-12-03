@@ -1872,6 +1872,10 @@ MultiParticleContainer::doQEDSchwinger ()
 
     if (!m_do_qed_schwinger) {return;}
 
+#ifdef WARPX_DIM_RTH
+    WARPX_ABORT_WITH_MESSAGE("Schwinger process not implemented in RTH geometry");
+#else
+
     auto & warpx = WarpX::GetInstance();
 
     WARPX_ALWAYS_ASSERT_WITH_MESSAGE(warpx.grid_type == GridType::Collocated ||
@@ -1971,6 +1975,7 @@ MultiParticleContainer::doQEDSchwinger ()
         setNewParticleIDs(dst_pos_tile, np_pos_dst, num_added);
 
     }
+#endif // WARPX_DIM_RTH
 }
 
 amrex::Box
