@@ -14,12 +14,21 @@
 
 namespace ApplyParticleBoundaries {
     using namespace amrex::literals;
+
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    bool
+    at_upper_boundary (amrex::ParticleReal x, amrex::Real xmax, ParticleBoundaryType bc)
+    {
+        return x > xmax || (x == xmax && bc == ParticleBoundaryType::Reflecting);
+    }
+
     /* \brief Applies the boundary condition on a specific axis
      *        This is called by apply_boundaries.
      */
     AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
     void
     apply_boundary (amrex::ParticleReal& x, amrex::Real xmin, amrex::Real xmax,
+                    amrex::ParticleReal particle_lo, amrex::ParticleReal particle_hi,
                     bool& change_sign_ux, bool& rethermalize_x, bool& particle_lost,
                     ParticleBoundaryType xmin_bc, ParticleBoundaryType xmax_bc,
                     amrex::Real refl_probability_xmin, amrex::Real refl_probability_xmax,
@@ -40,8 +49,7 @@ namespace ApplyParticleBoundaries {
                 }
             }
             else if (xmin_bc == ParticleBoundaryType::Reflecting) {
-                //x = 2*xmin - x;
-                x = xmin;
+                x = particle_lo;
                 change_sign_ux = true;
             }
             else if (xmin_bc == ParticleBoundaryType::Thermal) {
@@ -49,7 +57,7 @@ namespace ApplyParticleBoundaries {
                 rethermalize_x = true;
             }
         }
-        else if (x > xmax) {
+        else if (at_upper_boundary(x, xmax, xmax_bc)) {
             if (xmax_bc == ParticleBoundaryType::Open) {
                 particle_lost = true;
             }
@@ -64,11 +72,7 @@ namespace ApplyParticleBoundaries {
                 }
             }
             else if (xmax_bc == ParticleBoundaryType::Reflecting) {
-                //x = 2*xmax - x;
-                //x = xmax;
-                //x = xmin + std::nextafter(1.0, 0.0) * (xmax - xmin);
-                //x = xmin + (1.0 - 1.0e-12) * (xmax - xmin);
-                x = std::nextafter(xmax, xmin);
+                x = particle_hi;
                 change_sign_ux = true;
             }
             else if (xmax_bc == ParticleBoundaryType::Thermal) {
@@ -120,6 +124,8 @@ namespace ApplyParticleBoundaries {
                       [[maybe_unused]] amrex::ParticleReal& y,
                       [[maybe_unused]] amrex::ParticleReal& z,
                       amrex::XDim3 gridmin, amrex::XDim3 gridmax,
+                      amrex::GpuArray<amrex::ParticleReal, AMREX_SPACEDIM> const& particle_lo,
+                      amrex::GpuArray<amrex::ParticleReal, AMREX_SPACEDIM> const& particle_hi,
                       amrex::ParticleReal& ux, amrex::ParticleReal& uy, amrex::ParticleReal& uz,
                       bool& particle_lost,
                       ParticleBoundaries::ParticleBoundariesData const& boundaries,
@@ -131,7 +137,8 @@ namespace ApplyParticleBoundaries {
 
 #ifndef WARPX_DIM_1D_Z
         bool rethermalize_x = false; // stores if particle crosses x boundary and needs to be thermalized
-        apply_boundary(x, gridmin.x, gridmax.x, change_sign_ux, rethermalize_x, particle_lost,
+        apply_boundary(x, gridmin.x, gridmax.x, particle_lo[0], particle_hi[0],
+                       change_sign_ux, rethermalize_x, particle_lost,
                        boundaries.xmin_bc, boundaries.xmax_bc,
                        boundaries.reflection_model_xlo(-ux), boundaries.reflection_model_xhi(ux),
                        engine);
@@ -141,7 +148,8 @@ namespace ApplyParticleBoundaries {
 #endif
 #ifdef WARPX_DIM_3D
         bool rethermalize_y = false; // stores if particle crosses y boundary and needs to be thermalized
-        apply_boundary(y, gridmin.y, gridmax.y, change_sign_uy, rethermalize_y, particle_lost,
+        apply_boundary(y, gridmin.y, gridmax.y, particle_lo[1], particle_hi[1],
+                       change_sign_uy, rethermalize_y, particle_lost,
                        boundaries.ymin_bc, boundaries.ymax_bc,
                        boundaries.reflection_model_ylo(-uy), boundaries.reflection_model_yhi(uy),
                        engine);
@@ -151,7 +159,8 @@ namespace ApplyParticleBoundaries {
 #endif
 #if defined(WARPX_ZINDEX)
         bool rethermalize_z = false; // stores if particle crosses z boundary and needs to be thermalized
-        apply_boundary(z, gridmin.z, gridmax.z, change_sign_uz, rethermalize_z, particle_lost,
+        apply_boundary(z, gridmin.z, gridmax.z, particle_lo[WARPX_ZINDEX], particle_hi[WARPX_ZINDEX],
+                       change_sign_uz, rethermalize_z, particle_lost,
                        boundaries.zmin_bc, boundaries.zmax_bc,
                        boundaries.reflection_model_zlo(-uz), boundaries.reflection_model_zhi(uz),
                        engine);

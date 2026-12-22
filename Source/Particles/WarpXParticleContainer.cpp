@@ -3016,6 +3016,15 @@ WarpXParticleContainer::ApplyBoundaryConditions ()
 
     for (int lev = 0; lev <= finestLevel(); ++lev)
     {
+        auto const particle_lo = Geom(lev).ProbLoArrayInParticleReal();
+        auto particle_hi = Geom(lev).ProbHiArrayInParticleReal();
+        for (int d = 0; d < AMREX_SPACEDIM; ++d) {
+            auto const hi = Geom(lev).ProbHi(d);
+            auto const wall = static_cast<ParticleReal>(hi);
+            auto const below_wall = wall < hi ? wall : std::nextafter(wall, particle_lo[d]);
+            particle_hi[d] = std::min(particle_hi[d], below_wall);
+        }
+
 #ifdef AMREX_USE_OMP
 #pragma omp parallel if (amrex::Gpu::notInLaunchRegion())
 #endif
@@ -3061,15 +3070,16 @@ WarpXParticleContainer::ApplyBoundaryConditions ()
 
                     bool particle_lost = false;
 
+                    using ApplyParticleBoundaries::at_upper_boundary;
                     bool outside_domain = false;
 #ifndef WARPX_DIM_1D_Z
-                    outside_domain = (x < gridmin.x || x > gridmax.x);
+                    outside_domain = (x < gridmin.x || at_upper_boundary(x, gridmax.x, boundary_conditions.xmax_bc));
 #endif
 #ifdef WARPX_DIM_3D
-                    outside_domain |= (y < gridmin.y || y > gridmax.y);
+                    outside_domain |= (y < gridmin.y || at_upper_boundary(y, gridmax.y, boundary_conditions.ymax_bc));
 #endif
 #ifdef WARPX_ZINDEX
-                    outside_domain |= (z < gridmin.z || z > gridmax.z);
+                    outside_domain |= (z < gridmin.z || at_upper_boundary(z, gridmax.z, boundary_conditions.zmax_bc));
 #endif
 
                     if (outside_domain) {
@@ -3077,6 +3087,7 @@ WarpXParticleContainer::ApplyBoundaryConditions ()
                         transform_momentum_to_curvilinear(ux[i], uy[i], uz[i], y, z);
 #endif
                         ApplyParticleBoundaries::apply_boundaries(x, y, z, gridmin, gridmax,
+                                                                  particle_lo, particle_hi,
                                                                   ux[i], uy[i], uz[i], particle_lost,
                                                                   boundary_conditions, engine);
 #if defined(WARPX_DIM_RZ) || defined(WARPX_DIM_RCYLINDER) || defined(WARPX_DIM_RSPHERE)
